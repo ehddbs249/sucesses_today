@@ -1,0 +1,17 @@
+# Docker가 있다면 `docker compose up -d`로 Postgres를 띄울 수 있습니다.
+# Docker가 없다면 `pnpm db`(embedded-postgres)를 대신 사용하세요. 접속 정보는 동일합니다.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: todo
+      POSTGRES_PASSWORD: todo
+      POSTGRES_DB: todo
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+volumes:
+  pgdata:

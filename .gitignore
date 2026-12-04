@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+.env
+.pgdata/
+*.log
+.DS_Store
+.claude/settings.local.json

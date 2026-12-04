@@ -1,0 +1,130 @@
+# VS Code "REST Client" 확장(humao.rest-client)으로 각 요청 위의 "Send Request"를 누르면 실행됩니다.
+# 위에서부터 순서대로 실행하세요. 로그인 응답의 토큰이 아래 요청에 자동으로 들어갑니다.
+
+@base = http://localhost:3000
+
+### 서버 상태 확인
+GET {{base}}/health
+
+### 1) 회원가입 (이미 가입했다면 409 → 아래 로그인 실행)
+# @name auth
+POST {{base}}/auth/signup
+Content-Type: application/json
+
+{
+  "email": "me@example.com",
+  "password": "password123"
+}
+
+### 1-1) 로그인
+# @name auth
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "me@example.com",
+  "password": "password123"
+}
+
+### 내 정보
+GET {{base}}/auth/me
+Authorization: Bearer {{auth.response.body.accessToken}}
+
+### 2) 일정 만들기
+# @name created
+POST {{base}}/tasks
+Authorization: Bearer {{auth.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "title": "치과 예약",
+  "memo": "스케일링",
+  "startAt": "2026-12-12T14:00:00+09:00",
+  "endAt": "2026-12-12T15:00:00+09:00",
+  "priority": "HIGH"
+}
+
+### 마감일만 있는 할일
+POST {{base}}/tasks
+Authorization: Bearer {{auth.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "title": "포트폴리오 README 작성",
+  "dueAt": "2026-12-20T23:59:00+09:00"
+}
+
+### 3) 전체 목록
+GET {{base}}/tasks
+Authorization: Bearer {{auth.response.body.accessToken}}
+
+### 12월 캘린더 범위 조회
+GET {{base}}/tasks?from=2026-12-01T00:00:00%2B09:00&to=2026-12-31T23:59:59%2B09:00
+Authorization: Bearer {{auth.response.body.accessToken}}
+
+### 4) 완료 처리 (방금 만든 일정)
+PATCH {{base}}/tasks/{{created.response.body.id}}
+Authorization: Bearer {{auth.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "completed": true
+}
+
+### 미완료 목록만
+GET {{base}}/tasks?completed=false
+Authorization: Bearer {{auth.response.body.accessToken}}
+
+### 5) 삭제
+DELETE {{base}}/tasks/{{created.response.body.id}}
+Authorization: Bearer {{auth.response.body.accessToken}}
+
+### 6) 카테고리 만들기
+# @name category
+POST {{base}}/categories
+Authorization: Bearer {{auth.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "name": "업무",
+  "color": "#0ea5e9"
+}
+
+### 태그 만들기
+# @name tag
+POST {{base}}/tags
+Authorization: Bearer {{auth.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "name": "급함"
+}
+
+### 카테고리·태그를 지정해 일정 만들기
+POST {{base}}/tasks
+Authorization: Bearer {{auth.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "title": "주간 보고서",
+  "categoryId": "{{category.response.body.id}}",
+  "tagIds": ["{{tag.response.body.id}}"]
+}
+
+### 카테고리로 거르기
+GET {{base}}/tasks?categoryId={{category.response.body.id}}
+Authorization: Bearer {{auth.response.body.accessToken}}
+
+### 검증 실패 예시: 종료가 시작보다 빠름 → 400
+POST {{base}}/tasks
+Authorization: Bearer {{auth.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "title": "잘못된 일정",
+  "startAt": "2026-12-12T15:00:00+09:00",
+  "endAt": "2026-12-12T14:00:00+09:00"
+}
+
+### 토큰 없이 요청 → 401
+GET {{base}}/tasks
