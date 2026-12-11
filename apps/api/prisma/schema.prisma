@@ -13,6 +13,25 @@ enum Priority {
   HIGH
 }
 
+/// EVENT: 특정 시간에 일어나는 일정 (시작 필수, 알림 가능, 완료 없음)
+/// TODO: 해치워야 하는 할일 (마감 선택, 우선순위, 완료 체크)
+enum TaskKind {
+  EVENT
+  TODO
+}
+
+enum GoalStatus {
+  ACTIVE
+  ACHIEVED
+}
+
+/// DAILY: 매일, WEEKDAYS: 정한 요일마다, WEEKLY: 주 N회(요일 자유)
+enum HabitFrequency {
+  DAILY
+  WEEKDAYS
+  WEEKLY
+}
+
 enum Platform {
   WINDOWS
   MACOS
@@ -32,6 +51,11 @@ model User {
   tags          Tag[]
   tasks         Task[]
   devices       Device[]
+  goals         Goal[]
+  habits        Habit[]
+  milestones    Milestone[]
+  notes         Note[]
+  journals      Journal[]
 }
 
 model RefreshToken {
@@ -52,12 +76,14 @@ model Category {
   userId    String    @db.Uuid
   name      String
   color     String    @default("#4f46e5")
+  sortOrder Int       @default(0)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   tasks Task[]
+  goals GoalCategory[]
 
   @@index([userId, updatedAt])
 }
@@ -79,6 +105,7 @@ model Tag {
 model Task {
   id          String    @id @default(uuid()) @db.Uuid
   userId      String    @db.Uuid
+  kind        TaskKind  @default(TODO)
   title       String
   memo        String?
   startAt     DateTime?
@@ -86,21 +113,29 @@ model Task {
   allDay      Boolean   @default(false)
   dueAt       DateTime?
   priority    Priority  @default(MEDIUM)
+  urgent      Boolean   @default(false) // 할일: 급한 일인지
   completedAt DateTime?
   categoryId  String?   @db.Uuid
+  goalId      String?   @db.Uuid // 목표에 묶인 할 일
+  milestoneId String?   @db.Uuid // 세부목표 안의 할 일 (goalId도 함께 설정됨)
   rrule       String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  category  Category?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  tags      TaskTag[]
-  reminders Reminder[]
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category       Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  goal           Goal?          @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  milestone      Milestone?     @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  tags           TaskTag[]
+  reminders      Reminder[]
+  journalEntries JournalEntry[]
 
   @@index([userId, startAt])
   @@index([userId, dueAt])
   @@index([userId, updatedAt])
+  @@index([goalId])
+  @@index([milestoneId])
 }
 
 model TaskTag {
@@ -148,4 +183,175 @@ model Device {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// 카테고리 안의 큰 목표. 예: 건강 > "내년까지 20kg 감량"
+model Goal {
+  id          String     @id @default(uuid()) @db.Uuid
+  userId      String     @db.Uuid
+  title       String
+  description String?
+  targetDate  DateTime?
+  /// 수치 목표(선택): 시작 80 → 목표 60 (kg)
+  unit        String?
+  startValue  Float?
+  targetValue Float?
+  status      GoalStatus @default(ACTIVE)
+  achievedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deletedAt   DateTime?
+
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categories GoalCategory[]
+  notes      Note[]
+  habits     Habit[]
+  tasks      Task[]
+  logs       GoalLog[]
+  milestones Milestone[]
+
+  @@index([userId, updatedAt])
+}
+
+/// 수치 목표의 기록. 가장 최근 값이 현재 값이다.
+model GoalLog {
+  id       String   @id @default(uuid()) @db.Uuid
+  goalId   String   @db.Uuid
+  value    Float
+  loggedAt DateTime @default(now())
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId, loggedAt])
+}
+
+/// 목표의 "반복" 세부목표. 예: 매일 30분 뛰기
+model Habit {
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @db.Uuid
+  goalId       String         @db.Uuid
+  milestoneId  String?        @db.Uuid
+  title        String
+  frequency    HabitFrequency @default(DAILY)
+  weekdays     Int[]          @default([]) // WEEKDAYS: 0(일)~6(토)
+  timesPerWeek Int? // WEEKLY: 주 N회
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  deletedAt    DateTime?
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal           Goal           @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  milestone      Milestone?     @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  logs           HabitLog[]
+  journalEntries JournalEntry[]
+
+  @@index([userId])
+  @@index([goalId])
+  @@index([milestoneId])
+}
+
+/// 습관을 한 날. 날짜는 사용자 기준 날짜 문자열(YYYY-MM-DD)로 저장해 시간대 문제를 피한다.
+model HabitLog {
+  habitId   String   @db.Uuid
+  date      String
+  createdAt DateTime @default(now())
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@id([habitId, date])
+}
+
+/// 목표 안의 세부목표. 예: 토익 900점 > "해커스 RC 강의 12/31까지 완강"
+/// 안에 날짜별 할 일(Task)과 반복 습관(Habit)을 둔다.
+model Milestone {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  goalId      String    @db.Uuid
+  title       String
+  dueDate     DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal   Goal    @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  tasks  Task[]
+  habits Habit[]
+  notes  Note[]
+
+  @@index([goalId])
+}
+
+/// 목표 ↔ 카테고리 (한 목표가 여러 카테고리에 속할 수 있다)
+model GoalCategory {
+  goalId     String @db.Uuid
+  categoryId String @db.Uuid
+  position   Int    @default(0) // 첫 번째 카테고리가 목표의 대표 색
+
+  goal     Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([goalId, categoryId])
+  @@index([categoryId])
+}
+
+/// 목표·세부목표에 남기는 기록 (메모, 회고, 공부 정리 등)
+model Note {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  goalId      String    @db.Uuid
+  milestoneId String?   @db.Uuid
+  title       String?
+  content     String
+  pinned      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal      Goal       @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  milestone Milestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([goalId])
+}
+
+/// 하루 회고(일기). 날짜는 사용자 기준 'YYYY-MM-DD'
+model Journal {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  date      String
+  mood      Int? // 1~5
+  content   String   @default("") // 하루 총평
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries JournalEntry[]
+
+  @@unique([userId, date])
+}
+
+/// 회고에 붙인 카드 한 장: 그날의 할 일·일정·습관(또는 자유 카드)에 대한 평가와 메모
+model JournalEntry {
+  id        String    @id @default(uuid()) @db.Uuid
+  journalId String    @db.Uuid
+  taskId    String?   @db.Uuid
+  habitId   String?   @db.Uuid
+  title     String // 원본이 지워져도 남도록 붙일 때의 제목을 저장
+  rating    Int? // 1~5
+  note      String    @default("") // 어땠는지
+  remember  String    @default("") // 기억할 것
+  position  Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  journal Journal @relation(fields: [journalId], references: [id], onDelete: Cascade)
+  task    Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  habit   Habit?  @relation(fields: [habitId], references: [id], onDelete: SetNull)
+
+  @@index([journalId])
+  @@index([taskId])
 }

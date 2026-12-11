@@ -1,4 +1,9 @@
-import type { DatesSetArg, EventClickArg, EventInput } from '@fullcalendar/core';
+import type {
+  DatesSetArg,
+  EventClickArg,
+  EventContentArg,
+  EventInput,
+} from '@fullcalendar/core';
 import koLocale from '@fullcalendar/core/locales/ko';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin, { type EventResizeDoneArg } from '@fullcalendar/interaction';
@@ -11,38 +16,51 @@ import { useMemo, useState } from 'react';
 import { TaskDialog, type DialogState } from '../components/TaskDialog';
 import { useFilteredTasks } from '../filter';
 
-type EventKind = 'schedule' | 'due';
-
 function toEvent(task: TaskDto, color: string | undefined): EventInput | null {
-  const classNames = [`priority-${task.priority.toLowerCase()}`, task.completed ? 'is-done' : ''];
-  if (task.startAt) {
+  if (task.kind === 'EVENT') {
     return {
       id: task.id,
       title: task.title,
-      start: task.startAt,
+      start: task.startAt!,
       end: task.endAt ?? undefined,
       allDay: task.allDay,
       // 카테고리가 있으면 카테고리 색으로 칠한다.
       backgroundColor: color,
       borderColor: color,
-      classNames,
-      extendedProps: { task, kind: 'schedule' satisfies EventKind },
+      extendedProps: { task },
     };
   }
   if (task.dueAt) {
-    // 마감만 있는 할일은 해당 날짜에 종일 이벤트로 표시한다.
+    // 할 일은 마감일 칸에 박스 없이 체크박스 + 제목으로 표시한다.
     return {
       id: task.id,
-      title: `마감 · ${task.title}`,
+      title: task.title,
       start: task.dueAt,
       allDay: true,
       durationEditable: false,
-      borderColor: color,
-      classNames: [...classNames, 'is-due'],
-      extendedProps: { task, kind: 'due' satisfies EventKind },
+      classNames: ['is-todo', task.completed ? 'is-done' : ''],
+      extendedProps: { task, color },
     };
   }
   return null;
+}
+
+function renderEventContent(arg: EventContentArg) {
+  const task = arg.event.extendedProps.task as TaskDto;
+  if (task.kind !== 'TODO') return true; // 일정은 기본 모양 (FullCalendar: true = 기본 렌더링)
+  const color = (arg.event.extendedProps.color as string | undefined) ?? 'var(--muted)';
+  return (
+    <span className="todo-chip">
+      <span
+        className={`todo-check ${task.completed ? 'checked' : ''}`}
+        style={{ borderColor: color, background: task.completed ? color : undefined }}
+        role="checkbox"
+        aria-checked={task.completed}
+        aria-label={`${task.title} 완료`}
+      />
+      <span className="todo-chip-title">{task.title}</span>
+    </span>
+  );
 }
 
 export function CalendarPage() {
@@ -68,11 +86,10 @@ export function CalendarPage() {
   /** 드래그 이동·크기 조절 결과를 서버에 저장한다. 실패하면 원위치로 되돌린다. */
   function handleChange(arg: EventDropArg | EventResizeDoneArg) {
     const { event, oldEvent, revert } = arg;
-    const kind = event.extendedProps.kind as EventKind;
     const task = event.extendedProps.task as TaskDto;
     if (!event.start) return revert();
 
-    if (kind === 'due') {
+    if (task.kind === 'TODO') {
       // 날짜 칸만 옮기고 원래 마감 시각은 유지
       const delta = event.start.getTime() - oldEvent.start!.getTime();
       const dueAt = new Date(new Date(task.dueAt!).getTime() + delta);
@@ -86,7 +103,14 @@ export function CalendarPage() {
   }
 
   function handleClick(arg: EventClickArg) {
-    setDialog({ mode: 'edit', task: arg.event.extendedProps.task as TaskDto });
+    const task = arg.event.extendedProps.task as TaskDto;
+    // 할 일의 동그라미를 누르면 편집 대신 완료를 토글한다.
+    // (FullCalendar가 네이티브 이벤트로 먼저 받으므로 React의 stopPropagation으로는 막을 수 없다)
+    if ((arg.jsEvent.target as HTMLElement).closest('.todo-check')) {
+      update.mutate({ id: task.id, input: { completed: !task.completed } });
+      return;
+    }
+    setDialog({ mode: 'edit', task });
   }
 
   return (
@@ -112,9 +136,11 @@ export function CalendarPage() {
           arg.view.calendar.unselect();
           setDialog({
             mode: 'create',
+            kind: 'EVENT',
             initial: { startAt: arg.start, endAt: arg.end, allDay: arg.allDay },
           });
         }}
+        eventContent={renderEventContent}
         eventClick={handleClick}
         eventDrop={handleChange}
         eventResize={handleChange}

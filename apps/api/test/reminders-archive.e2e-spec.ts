@@ -12,7 +12,14 @@ describe('Reminders & archive (e2e)', () => {
 
   const http = () => request(app.getHttpServer());
   const createTask = async (body: Record<string, unknown>) =>
-    (await http().post('/tasks').set('Authorization', auth).send(body).expect(201)).body as TaskDto;
+    // 시작 시각이 있으면 일정, 없으면 할일
+    (
+      await http()
+        .post('/tasks')
+        .set('Authorization', auth)
+        .send({ kind: body.startAt ? 'EVENT' : 'TODO', ...body })
+        .expect(201)
+    ).body as TaskDto;
   const patch = (id: string, body: Record<string, unknown>) =>
     http().patch(`/tasks/${id}`).set('Authorization', auth).send(body);
   const upcoming = async (from: string, to: string) =>
@@ -46,21 +53,17 @@ describe('Reminders & archive (e2e)', () => {
       ]);
     });
 
-    it('falls back to dueAt when there is no startAt', async () => {
-      await createTask({ title: '제출', dueAt: '2026-12-20T15:00:00Z', reminders: [1440] });
-      const list = await upcoming('2026-12-19T00:00:00Z', '2026-12-20T00:00:00Z');
-      expect(list.map((r) => r.remindAt)).toEqual(['2026-12-19T15:00:00.000Z']);
-    });
-
-    it('rejects reminders without any time', async () => {
+    it('rejects reminders on todos (only events have reminders)', async () => {
       await http()
         .post('/tasks')
         .set('Authorization', auth)
-        .send({ title: 'x', reminders: [10] })
+        .send({ kind: 'TODO', title: '제출', dueAt: '2026-12-20T15:00:00Z', reminders: [1440] })
         .expect(400);
+      const todo = await createTask({ title: '제출', dueAt: '2026-12-20T15:00:00Z' });
+      await patch(todo.id, { reminders: [10] }).expect(400);
     });
 
-    it('moves reminders when the task moves, drops them when time is cleared', async () => {
+    it('moves reminders when the event moves, and an event cannot lose its start', async () => {
       const task = await createTask({
         title: 'move',
         startAt: '2026-12-10T10:00:00Z',
@@ -72,15 +75,13 @@ describe('Reminders & archive (e2e)', () => {
         (await upcoming('2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z')).map((r) => r.remindAt),
       ).toEqual(['2026-12-11T09:30:00.000Z']);
 
-      const cleared = await patch(task.id, { startAt: null }).expect(200);
-      expect(cleared.body.reminders).toEqual([]);
+      await patch(task.id, { startAt: null }).expect(400);
+      await patch(task.id, { reminders: [] }).expect(200);
       expect(await upcoming('2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z')).toEqual([]);
     });
 
-    it('does not list reminders of completed or deleted tasks', async () => {
-      const done = await createTask({ title: 'd', startAt: '2026-12-10T10:00:00Z', reminders: [0] });
+    it('does not list reminders of deleted events', async () => {
       const gone = await createTask({ title: 'g', startAt: '2026-12-10T11:00:00Z', reminders: [0] });
-      await patch(done.id, { completed: true }).expect(200);
       await http().delete(`/tasks/${gone.id}`).set('Authorization', auth).expect(204);
 
       expect(await upcoming('2026-12-10T00:00:00Z', '2026-12-11T00:00:00Z')).toEqual([]);

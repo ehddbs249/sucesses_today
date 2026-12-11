@@ -8,7 +8,15 @@ import {
 import type { Server, Socket } from 'socket.io';
 
 /** 클라이언트가 받는 이벤트. 내용 없이 "다시 불러오라"는 신호만 보낸다. */
-export type SyncEvent = 'tasks.changed' | 'categories.changed' | 'tags.changed' | 'account.deleted';
+export type SyncEvent =
+  | 'tasks.changed'
+  | 'categories.changed'
+  | 'tags.changed'
+  | 'goals.changed'
+  | 'habits.changed'
+  | 'notes.changed'
+  | 'journals.changed'
+  | 'account.deleted';
 
 const room = (userId: string) => `user:${userId}`;
 

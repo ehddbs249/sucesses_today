@@ -1,7 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
+import { goalKeys } from './goal-hooks';
 import { queryKeys } from './hooks';
+import { journalKeys } from './journal-hooks';
 
 export interface RealtimeOptions {
   url: string;
@@ -35,6 +37,10 @@ export function connectRealtime(options: RealtimeOptions): () => void {
   socket.on('tasks.changed', () => qc.invalidateQueries({ queryKey: queryKeys.tasks }));
   socket.on('categories.changed', () => qc.invalidateQueries({ queryKey: queryKeys.categories }));
   socket.on('tags.changed', () => qc.invalidateQueries({ queryKey: queryKeys.tags }));
+  socket.on('goals.changed', () => qc.invalidateQueries({ queryKey: goalKeys.all }));
+  socket.on('habits.changed', () => qc.invalidateQueries({ queryKey: goalKeys.habits }));
+  socket.on('notes.changed', () => qc.invalidateQueries({ queryKey: goalKeys.notes }));
+  socket.on('journals.changed', () => qc.invalidateQueries({ queryKey: journalKeys.all }));
   socket.on('account.deleted', options.onAccountDeleted);
 
   // 서버가 끊은 경우(토큰 만료 등)는 socket.io가 자동 재접속하지 않으므로 직접 붙는다.

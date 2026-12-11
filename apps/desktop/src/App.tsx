@@ -7,9 +7,13 @@ import { Sidebar } from './components/Sidebar';
 import { Toasts } from './components/Toasts';
 import { ArchivePage } from './pages/ArchivePage';
 import { CalendarPage } from './pages/CalendarPage';
+import { GoalsPage } from './pages/GoalsPage';
 import { ListPage } from './pages/ListPage';
+import { NotesPage } from './pages/NotesPage';
+import { ReviewPage } from './pages/ReviewPage';
 import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TodayPage } from './pages/TodayPage';
 
 export function App() {
   const loggedIn = useAuth((s) => s.tokens !== null);
@@ -19,10 +23,15 @@ export function App() {
       <Route path="/login" element={loggedIn ? <Navigate to="/" replace /> : <LoginPage />} />
       <Route element={loggedIn ? <Layout /> : <Navigate to="/login" replace />}>
         <Route element={<WithSidebar />}>
-          <Route index element={<ListPage />} />
+          <Route path="list" element={<ListPage />} />
           <Route path="calendar" element={<CalendarPage />} />
         </Route>
         <Route element={<Plain />}>
+          <Route index element={<TodayPage />} />
+          <Route path="goals" element={<GoalsPage />} />
+          <Route path="goals/:id" element={<GoalsPage />} />
+          <Route path="notes" element={<NotesPage />} />
+          <Route path="review" element={<ReviewPage />} />
           <Route path="archive" element={<ArchivePage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
@@ -56,8 +65,12 @@ function Layout() {
         <span className="brand">Todo</span>
         <nav className="tabs">
           <NavLink to="/" end>
-            목록
+            오늘
           </NavLink>
+          <NavLink to="/list">할 일</NavLink>
+          <NavLink to="/goals">목표</NavLink>
+          <NavLink to="/review">회고</NavLink>
+          <NavLink to="/notes">기록</NavLink>
           <NavLink to="/calendar">캘린더</NavLink>
           <NavLink to="/archive">완료</NavLink>
         </nav>

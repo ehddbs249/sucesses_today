@@ -1,10 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
-  reminderAnchor,
+  EVENT_ONLY_FIELDS,
+  TODO_ONLY_FIELDS,
   timeRangeError,
   type ArchiveQuery,
   type CreateTaskInput,
+  type CreateTodoInput,
+  type DayTasksQuery,
   type Page,
   type TaskDto,
   type TaskQuery,
@@ -16,10 +19,10 @@ import { taskInclude, toTaskDto } from './task.mapper';
 
 const MINUTE_MS = 60 * 1000;
 
-function reminderRows(anchor: Date, offsets: number[]) {
+function reminderRows(startAt: Date, offsets: number[]) {
   return offsets.map((offsetMinutes) => ({
     offsetMinutes,
-    remindAt: new Date(anchor.getTime() - offsetMinutes * MINUTE_MS),
+    remindAt: new Date(startAt.getTime() - offsetMinutes * MINUTE_MS),
   }));
 }
 
@@ -33,6 +36,7 @@ export class TasksService {
   async list(userId: string, query: TaskQuery): Promise<TaskDto[]> {
     const and: Prisma.TaskWhereInput[] = [{ userId, deletedAt: null }];
 
+    if (query.kind) and.push({ kind: query.kind });
     if (query.completed !== undefined) {
       and.push({ completedAt: query.completed ? { not: null } : null });
     }
@@ -41,6 +45,7 @@ export class TasksService {
     }
     if (query.categoryId) and.push({ categoryId: query.categoryId });
     if (query.tagId) and.push({ tags: { some: { tagId: query.tagId } } });
+    if (query.goalId) and.push({ goalId: query.goalId });
 
     // 캘린더 범위 조회: 기간이 [from, to]와 겹치거나, 시작/마감 시각이 범위 안에 있는 일정
     if (query.from && query.to) {
@@ -57,7 +62,30 @@ export class TasksService {
     const tasks = await this.prisma.task.findMany({
       where: { AND: and },
       include: taskInclude,
-      orderBy: [{ startAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+      orderBy: [
+        { startAt: { sort: 'asc', nulls: 'last' } },
+        { dueAt: { sort: 'asc', nulls: 'last' } },
+        { createdAt: 'asc' },
+      ],
+    });
+    return tasks.map(toTaskDto);
+  }
+
+  /** 하루 회고용: 그날과 겹치는 일정, 그날 마감인 할 일, 그날 완료한 할 일 */
+  async day(userId: string, { from, to }: DayTasksQuery): Promise<TaskDto[]> {
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        userId,
+        deletedAt: null,
+        OR: [
+          { kind: 'EVENT', startAt: { lte: to }, endAt: { gte: from } },
+          { kind: 'EVENT', startAt: { gte: from, lte: to }, endAt: null },
+          { kind: 'TODO', dueAt: { gte: from, lte: to } },
+          { kind: 'TODO', completedAt: { gte: from, lte: to } },
+        ],
+      },
+      include: taskInclude,
+      orderBy: [{ startAt: { sort: 'asc', nulls: 'last' } }, { completedAt: 'asc' }, { createdAt: 'asc' }],
     });
     return tasks.map(toTaskDto);
   }
@@ -66,6 +94,7 @@ export class TasksService {
   async archive(userId: string, query: ArchiveQuery): Promise<Page<TaskDto>> {
     const where: Prisma.TaskWhereInput = {
       userId,
+      kind: 'TODO',
       deletedAt: null,
       completedAt: { lt: query.before },
     };
@@ -93,45 +122,65 @@ export class TasksService {
   }
 
   async create(userId: string, input: CreateTaskInput): Promise<TaskDto> {
-    const { completed, tagIds, reminders, ...fields } = input;
-    await this.assertLabelsOwned(userId, fields.categoryId, tagIds);
-
-    const anchor = reminderAnchor(fields);
-    if (reminders?.length && !anchor) {
-      throw new BadRequestException('reminders require startAt or dueAt');
-    }
-
-    const task = await this.prisma.task.create({
-      data: {
-        ...fields,
-        userId,
-        completedAt: completed ? new Date() : null,
-        tags: tagIds ? { create: tagIds.map((tagId) => ({ tagId })) } : undefined,
-        reminders:
-          anchor && reminders?.length ? { create: reminderRows(anchor, reminders) } : undefined,
-      },
-      include: taskInclude,
-    });
+    const data = await this.buildCreateData(userId, input);
+    const task = await this.prisma.task.create({ data, include: taskInclude });
     this.events.emit(userId, 'tasks.changed');
     return toTaskDto(task);
   }
 
+  /** 할 일 여러 개를 한 트랜잭션으로 만든다. (예: 1강~20강을 날짜별로) */
+  async bulkCreateTodos(userId: string, items: CreateTodoInput[]): Promise<TaskDto[]> {
+    const data = [];
+    for (const item of items) data.push(await this.buildCreateData(userId, item));
+    const tasks = await this.prisma.$transaction(
+      data.map((d) => this.prisma.task.create({ data: d, include: taskInclude })),
+    );
+    this.events.emit(userId, 'tasks.changed');
+    return tasks.map(toTaskDto);
+  }
+
+  private async buildCreateData(
+    userId: string,
+    input: CreateTaskInput,
+  ): Promise<Prisma.TaskUncheckedCreateInput> {
+    await this.assertLabelsOwned(userId, input.categoryId, input.tagIds);
+    const tags = input.tagIds ? { create: input.tagIds.map((tagId) => ({ tagId })) } : undefined;
+
+    if (input.kind === 'EVENT') {
+      const { tagIds: _tags, reminders, ...fields } = input;
+      return {
+        ...fields,
+        userId,
+        tags,
+        reminders: reminders?.length ? { create: reminderRows(fields.startAt, reminders) } : undefined,
+      };
+    }
+    const { tagIds: _tags, completed, goalId, milestoneId, ...fields } = input;
+    const link = await this.resolveGoalLink(userId, goalId, milestoneId);
+    return { ...fields, ...link, userId, tags, completedAt: completed ? new Date() : null };
+  }
+
   async update(userId: string, id: string, input: UpdateTaskInput): Promise<TaskDto> {
     const existing = await this.findOwned(userId, id);
-    const { completed, tagIds, categoryId, reminders, ...fields } = input;
+
+    // 종류에 없는 필드는 거절 (예: 할일에 시작 시각, 일정에 완료 체크)
+    const forbidden = existing.kind === 'EVENT' ? TODO_ONLY_FIELDS : EVENT_ONLY_FIELDS;
+    const invalid = forbidden.filter((key) => input[key] !== undefined);
+    if (invalid.length) {
+      throw new BadRequestException(`${invalid.join(', ')} not allowed for ${existing.kind}`);
+    }
+
+    const { completed, tagIds, categoryId, reminders, goalId, milestoneId, ...fields } = input;
     await this.assertLabelsOwned(userId, categoryId, tagIds);
 
-    const merged = {
-      startAt: fields.startAt !== undefined ? fields.startAt : existing.startAt,
-      endAt: fields.endAt !== undefined ? fields.endAt : existing.endAt,
-      dueAt: fields.dueAt !== undefined ? fields.dueAt : existing.dueAt,
-    };
-    const error = timeRangeError(merged.startAt, merged.endAt);
+    const startAt = fields.startAt ?? existing.startAt;
+    const endAt = fields.endAt !== undefined ? fields.endAt : existing.endAt;
+    const error = timeRangeError(startAt, endAt);
     if (error) throw new BadRequestException(error);
 
     const data: Prisma.TaskUpdateInput = { ...fields };
     if (completed !== undefined) {
-      // 이미 완료된 일정을 다시 완료 처리해도 최초 완료 시각을 유지한다.
+      // 이미 완료된 할일을 다시 완료 처리해도 최초 완료 시각을 유지한다.
       data.completedAt = completed ? (existing.completedAt ?? new Date()) : null;
     }
     if (categoryId !== undefined) {
@@ -140,20 +189,24 @@ export class TasksService {
     if (tagIds !== undefined) {
       data.tags = { deleteMany: {}, create: tagIds.map((tagId) => ({ tagId })) };
     }
-
-    // 알림을 바꾸거나 기준 시각이 바뀌면 알림 시각을 다시 계산한다.
-    const anchor = reminderAnchor(merged);
-    const anchorChanged = anchor?.getTime() !== reminderAnchor(existing)?.getTime();
-    if (reminders !== undefined || anchorChanged) {
-      const offsets = reminders ?? existing.reminders.map((r) => r.offsetMinutes ?? 0);
-      if (reminders?.length && !anchor) {
-        throw new BadRequestException('reminders require startAt or dueAt');
+    if (goalId !== undefined || milestoneId !== undefined) {
+      const link = await this.resolveGoalLink(userId, goalId, milestoneId);
+      if (link.goalId !== undefined) {
+        data.goal = link.goalId ? { connect: { id: link.goalId } } : { disconnect: true };
       }
-      // 시간을 지워서 기준이 없어지면 기존 알림은 함께 지운다.
-      data.reminders = {
-        deleteMany: {},
-        create: anchor ? reminderRows(anchor, offsets) : [],
-      };
+      // 목표를 바꾸거나 빼면, 이전 목표의 세부목표에서도 빠진다.
+      const goalChanged = link.goalId !== undefined && link.goalId !== existing.goalId;
+      const nextMilestone = link.milestoneId !== undefined ? link.milestoneId : goalChanged ? null : undefined;
+      if (nextMilestone !== undefined) {
+        data.milestone = nextMilestone ? { connect: { id: nextMilestone } } : { disconnect: true };
+      }
+    }
+
+    // 알림을 바꾸거나 일정이 옮겨지면 알림 시각을 다시 계산한다.
+    const moved = startAt?.getTime() !== existing.startAt?.getTime();
+    if (startAt && (reminders !== undefined || moved)) {
+      const offsets = reminders ?? existing.reminders.map((r) => r.offsetMinutes ?? 0);
+      data.reminders = { deleteMany: {}, create: reminderRows(startAt, offsets) };
     }
 
     const task = await this.prisma.task.update({
@@ -182,6 +235,33 @@ export class TasksService {
     });
     if (!task) throw new NotFoundException('Task not found');
     return task;
+  }
+
+/**
+   * 할 일의 목표·세부목표 연결을 정한다. 세부목표를 주면 목표는 그 세부목표의 목표로 맞춘다.
+   * undefined는 "바꾸지 않음", null은 "연결 해제".
+   */
+  private async resolveGoalLink(
+    userId: string,
+    goalId: string | null | undefined,
+    milestoneId: string | null | undefined,
+  ): Promise<{ goalId?: string | null; milestoneId?: string | null }> {
+    if (milestoneId) {
+      const m = await this.prisma.milestone.findFirst({
+        where: { id: milestoneId, userId, deletedAt: null, goal: { deletedAt: null } },
+        select: { goalId: true },
+      });
+      if (!m) throw new BadRequestException('Unknown milestoneId');
+      return { goalId: m.goalId, milestoneId };
+    }
+    if (goalId) {
+      const goal = await this.prisma.goal.findFirst({
+        where: { id: goalId, userId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!goal) throw new BadRequestException('Unknown goalId');
+    }
+    return { goalId, milestoneId };
   }
 
   /** 다른 사용자의(또는 삭제된) 카테고리·태그를 연결하지 못하게 막는다. */

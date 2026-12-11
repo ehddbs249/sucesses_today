@@ -12,6 +12,7 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 export function toTaskDto(task: TaskWithRelations): TaskDto {
   return {
     id: task.id,
+    kind: task.kind,
     title: task.title,
     memo: task.memo,
     startAt: iso(task.startAt),
@@ -19,9 +20,12 @@ export function toTaskDto(task: TaskWithRelations): TaskDto {
     allDay: task.allDay,
     dueAt: iso(task.dueAt),
     priority: task.priority,
+    urgent: task.urgent,
     completed: task.completedAt !== null,
     completedAt: iso(task.completedAt),
     categoryId: task.categoryId,
+    goalId: task.goalId,
+    milestoneId: task.milestoneId,
     tagIds: task.tags.map((t) => t.tagId).sort(),
     reminders: task.reminders.map((r) => r.offsetMinutes ?? 0),
     createdAt: task.createdAt.toISOString(),

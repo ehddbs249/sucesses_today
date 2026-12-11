@@ -1,5 +1,6 @@
 import { ApiError, useChangePassword, useDeleteAccount, useMe } from '@todo/api-client';
 import { useState, type FormEvent } from 'react';
+import { LabelManagerDialog } from '../components/LabelManagerDialog';
 import {
   notificationPermission,
   notify,
@@ -13,10 +14,25 @@ export function SettingsPage() {
     <div className="list-page settings">
       <h2 className="page-title">설정</h2>
       <p className="muted">{me.data?.email}</p>
+      <CategorySection />
       <NotificationSection />
       <PasswordSection />
       <DeleteAccountSection />
     </div>
+  );
+}
+
+function CategorySection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="card settings-card">
+      <h3>카테고리·태그</h3>
+      <p className="muted small">카테고리 이름·색·순서를 바꾸고, 새로 만들거나 지울 수 있어요.</p>
+      <div className="row">
+        <button onClick={() => setOpen(true)}>관리하기</button>
+      </div>
+      {open && <LabelManagerDialog onClose={() => setOpen(false)} />}
+    </section>
   );
 }
 

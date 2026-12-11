@@ -2,7 +2,29 @@ import type {
   AuthTokensDto,
   CategoryDto,
   ChangePasswordInput,
+  CreateGoalInput,
+  CreateHabitInput,
+  CreateMilestoneInput,
+  CreateNoteInput,
+  CreateJournalEntryInput,
+  JournalDto,
+  JournalEntryDto,
+  JournalSummaryDto,
+  UpdateJournalEntryInput,
+  UpdateJournalInput,
+  NoteDto,
+  UpdateNoteInput,
+  CreateTodoInput,
+  MilestoneDto,
+  UpdateMilestoneInput,
+  GoalDto,
+  GoalLogDto,
+  GoalLogInput,
+  GoalStatus,
+  HabitDto,
   Page,
+  UpdateGoalInput,
+  UpdateHabitInput,
   UpcomingReminderDto,
   CreateCategoryInput,
   CreateTagInput,
@@ -11,6 +33,7 @@ import type {
   SignupInput,
   TagDto,
   TaskDto,
+  TaskKind,
   UpdateCategoryInput,
   UpdateTagInput,
   UpdateTaskInput,
@@ -35,11 +58,28 @@ export interface ApiClientOptions {
 }
 
 export interface TaskListParams {
+  kind?: TaskKind;
   from?: string;
   to?: string;
   completed?: boolean;
   /** 미완료 + 이 시각 이후 완료한 할일만 */
   completedAfter?: string;
+  goalId?: string;
+}
+
+export interface NoteListParams {
+  goalId?: string;
+  milestoneId?: string;
+  categoryId?: string;
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface HabitListParams {
+  from: string; // YYYY-MM-DD
+  to: string;
+  goalId?: string;
 }
 
 export interface ArchiveParams {
@@ -80,7 +120,19 @@ type Body =
   | UpdateCategoryInput
   | CreateTagInput
   | UpdateTagInput
-  | ChangePasswordInput;
+  | ChangePasswordInput
+  | CreateGoalInput
+  | UpdateGoalInput
+  | GoalLogInput
+  | CreateHabitInput
+  | UpdateHabitInput
+  | CreateMilestoneInput
+  | UpdateMilestoneInput
+  | CreateNoteInput
+  | UpdateNoteInput
+  | UpdateJournalInput
+  | CreateJournalEntryInput
+  | UpdateJournalEntryInput;
 
 export function createApiClient({ baseUrl, tokens, fetch: fetchImpl = fetch }: ApiClientOptions) {
   // 동시에 여러 요청이 401을 받아도 refresh는 한 번만 한다. (refresh 토큰은 1회용)
@@ -159,8 +211,12 @@ export function createApiClient({ baseUrl, tokens, fetch: fetchImpl = fetch }: A
       list: (params: TaskListParams = {}) => request<TaskDto[]>('GET', `/tasks${toQuery(params)}`),
       archive: (params: ArchiveParams) =>
         request<Page<TaskDto>>('GET', `/tasks/archive${toQuery(params)}`),
+      /** 하루 회고용: 그날의 일정·마감 할 일·완료한 할 일 */
+      day: (from: string, to: string) => request<TaskDto[]>('GET', `/tasks/day${toQuery({ from, to })}`),
       get: (id: string) => request<TaskDto>('GET', `/tasks/${id}`),
       create: (input: CreateTaskInput) => request<TaskDto>('POST', '/tasks', input),
+      bulkCreate: (items: CreateTodoInput[]) =>
+        request<TaskDto[]>('POST', '/tasks/bulk', { items }),
       update: (id: string, input: UpdateTaskInput) =>
         request<TaskDto>('PATCH', `/tasks/${id}`, input),
       remove: (id: string) => request<void>('DELETE', `/tasks/${id}`),
@@ -168,6 +224,7 @@ export function createApiClient({ baseUrl, tokens, fetch: fetchImpl = fetch }: A
     categories: {
       list: () => request<CategoryDto[]>('GET', '/categories'),
       create: (input: CreateCategoryInput) => request<CategoryDto>('POST', '/categories', input),
+      reorder: (ids: string[]) => request<CategoryDto[]>('PUT', '/categories/order', { ids }),
       update: (id: string, input: UpdateCategoryInput) =>
         request<CategoryDto>('PATCH', `/categories/${id}`, input),
       remove: (id: string) => request<void>('DELETE', `/categories/${id}`),
@@ -181,6 +238,56 @@ export function createApiClient({ baseUrl, tokens, fetch: fetchImpl = fetch }: A
     reminders: {
       upcoming: (from: string, to: string) =>
         request<UpcomingReminderDto[]>('GET', `/reminders${toQuery({ from, to })}`),
+    },
+    goals: {
+      list: (status?: GoalStatus) => request<GoalDto[]>('GET', `/goals${toQuery({ status })}`),
+      get: (id: string) => request<GoalDto>('GET', `/goals/${id}`),
+      create: (input: CreateGoalInput) => request<GoalDto>('POST', '/goals', input),
+      update: (id: string, input: UpdateGoalInput) =>
+        request<GoalDto>('PATCH', `/goals/${id}`, input),
+      remove: (id: string) => request<void>('DELETE', `/goals/${id}`),
+      logs: (id: string) => request<GoalLogDto[]>('GET', `/goals/${id}/logs`),
+      addLog: (id: string, input: GoalLogInput) =>
+        request<GoalLogDto>('POST', `/goals/${id}/logs`, input),
+      removeLog: (id: string, logId: string) =>
+        request<void>('DELETE', `/goals/${id}/logs/${logId}`),
+    },
+    notes: {
+      list: (params: NoteListParams) => request<Page<NoteDto>>('GET', `/notes${toQuery(params)}`),
+      create: (input: CreateNoteInput) => request<NoteDto>('POST', '/notes', input),
+      update: (id: string, input: UpdateNoteInput) => request<NoteDto>('PATCH', `/notes/${id}`, input),
+      remove: (id: string) => request<void>('DELETE', `/notes/${id}`),
+    },
+    milestones: {
+      /** goalId가 없으면 진행 중인 모든 목표의 세부목표 */
+      list: (goalId?: string) => request<MilestoneDto[]>('GET', `/milestones${toQuery({ goalId })}`),
+      create: (input: CreateMilestoneInput) => request<MilestoneDto>('POST', '/milestones', input),
+      update: (id: string, input: UpdateMilestoneInput) =>
+        request<MilestoneDto>('PATCH', `/milestones/${id}`, input),
+      remove: (id: string) => request<void>('DELETE', `/milestones/${id}`),
+    },
+    journals: {
+      list: (from: string, to: string) =>
+        request<JournalSummaryDto[]>('GET', `/journals${toQuery({ from, to })}`),
+      get: (date: string) => request<JournalDto>('GET', `/journals/${date}`),
+      update: (date: string, input: UpdateJournalInput) =>
+        request<JournalDto>('PUT', `/journals/${date}`, input),
+      addEntry: (date: string, input: CreateJournalEntryInput) =>
+        request<JournalEntryDto>('POST', `/journals/${date}/entries`, input),
+      reorder: (date: string, ids: string[]) =>
+        request<JournalDto>('PUT', `/journals/${date}/entries/order`, { ids }),
+      updateEntry: (id: string, input: UpdateJournalEntryInput) =>
+        request<JournalEntryDto>('PATCH', `/journal-entries/${id}`, input),
+      removeEntry: (id: string) => request<void>('DELETE', `/journal-entries/${id}`),
+    },
+    habits: {
+      list: (params: HabitListParams) => request<HabitDto[]>('GET', `/habits${toQuery(params)}`),
+      create: (input: CreateHabitInput) => request<HabitDto>('POST', '/habits', input),
+      update: (id: string, input: UpdateHabitInput) =>
+        request<HabitDto>('PATCH', `/habits/${id}`, input),
+      remove: (id: string) => request<void>('DELETE', `/habits/${id}`),
+      check: (id: string, date: string) => request<void>('PUT', `/habits/${id}/logs/${date}`),
+      uncheck: (id: string, date: string) => request<void>('DELETE', `/habits/${id}/logs/${date}`),
     },
   };
 }

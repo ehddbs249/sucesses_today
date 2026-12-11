@@ -5,6 +5,7 @@ import {
   useCreateTag,
   useDeleteCategory,
   useDeleteTag,
+  useReorderCategories,
   useTags,
   useUpdateCategory,
   useUpdateTag,
@@ -41,6 +42,14 @@ export function LabelManagerDialog({ onClose }: { onClose: () => void }) {
 function CategorySection() {
   const categories = useCategories();
   const create = useCreateCategory();
+  const reorder = useReorderCategories();
+  const ids = categories.data?.map((c) => c.id) ?? [];
+  const move = (index: number, delta: number) => {
+    const next = [...ids];
+    const [moved] = next.splice(index, 1);
+    next.splice(index + delta, 0, moved!);
+    reorder.mutate(next);
+  };
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(categoryColors[1]);
 
@@ -51,9 +60,18 @@ function CategorySection() {
 
   return (
     <section className="label-section">
-      <h3 className="section-title">카테고리</h3>
+      <h3 className="section-title">
+        카테고리 <span className="muted small">▲▼로 순서 변경 · 목표·할 일 화면에 이 순서로 보여요</span>
+      </h3>
       <ul className="label-list">
-        {categories.data?.map((c) => <CategoryRow key={c.id} category={c} />)}
+        {categories.data?.map((c, i) => (
+          <CategoryRow
+            key={c.id}
+            category={c}
+            onUp={i > 0 ? () => move(i, -1) : undefined}
+            onDown={i < ids.length - 1 ? () => move(i, 1) : undefined}
+          />
+        ))}
       </ul>
       <form className="label-row" onSubmit={add}>
         <ColorPicker value={color} onChange={setColor} />
@@ -73,7 +91,15 @@ function CategorySection() {
   );
 }
 
-function CategoryRow({ category }: { category: CategoryDto }) {
+function CategoryRow({
+  category,
+  onUp,
+  onDown,
+}: {
+  category: CategoryDto;
+  onUp?: () => void;
+  onDown?: () => void;
+}) {
   const update = useUpdateCategory();
   const remove = useDeleteCategory();
   const [name, setName] = useState(category.name);
@@ -91,6 +117,14 @@ function CategoryRow({ category }: { category: CategoryDto }) {
   return (
     <li>
       <div className="label-row">
+        <div className="reorder">
+          <button type="button" className="ghost" aria-label="위로" disabled={!onUp} onClick={onUp}>
+            ▲
+          </button>
+          <button type="button" className="ghost" aria-label="아래로" disabled={!onDown} onClick={onDown}>
+            ▼
+          </button>
+        </div>
         <ColorPicker
           value={category.color}
           onChange={(color) => update.mutate({ id: category.id, input: { color } })}

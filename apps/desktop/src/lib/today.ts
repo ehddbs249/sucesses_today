@@ -22,10 +22,10 @@ export function useTodayStart(): string {
 }
 
 /**
- * 목록·사이드바가 쓰는 "진행 중" 할일: 미완료 + 오늘 완료한 것.
+ * 할 일 목록·사이드바·오늘 화면이 쓰는 할일: 미완료 + 오늘 완료한 것.
  * 어제 이전에 완료한 할일은 보관함(완료 탭)으로 넘어간다.
  */
 export function useActiveTasks() {
   const today = useTodayStart();
-  return useTasks({ completedAfter: today });
+  return useTasks({ kind: 'TODO', completedAfter: today });
 }

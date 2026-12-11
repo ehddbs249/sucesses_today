@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import type {
+  CategoryDto,
   ChangePasswordInput,
   CreateCategoryInput,
   CreateTagInput,
@@ -40,6 +41,7 @@ export const queryKeys = {
   taskList: (params: TaskListParams) => ['tasks', 'list', params] as const,
   archive: (params: Omit<ArchiveParams, 'cursor'>) => ['tasks', 'archive', params] as const,
   reminders: (from: string, to: string) => ['tasks', 'reminders', from, to] as const,
+  day: (from: string, to: string) => ['tasks', 'day', from, to] as const,
   categories: ['categories'] as const,
   tags: ['tags'] as const,
 };
@@ -129,6 +131,16 @@ export function useDeleteTask() {
   });
 }
 
+/** 하루 회고에 쓸 그날의 일정·할 일 */
+export function useDayTasks(from: string, to: string) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.day(from, to),
+    queryFn: () => api.tasks.day(from, to),
+    placeholderData: (prev) => prev,
+  });
+}
+
 /** 보관함(지난 완료 할일): 커서 기반 무한 스크롤 */
 export function useArchive(params: Omit<ArchiveParams, 'cursor'>) {
   const api = useApiClient();
@@ -198,6 +210,22 @@ export function useUpdateCategory() {
   });
 }
 
+/** 순서 바꾸기: 누르자마자 반영되도록 캐시를 먼저 고친다. */
+export function useReorderCategories() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => api.categories.reorder(ids),
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: queryKeys.categories });
+      qc.setQueryData<CategoryDto[]>(queryKeys.categories, (old) =>
+        old && ids.map((id) => old.find((c) => c.id === id)).filter((c): c is CategoryDto => Boolean(c)),
+      );
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.categories }),
+  });
+}
+
 export function useDeleteCategory() {
   const api = useApiClient();
   const qc = useQueryClient();
@@ -208,6 +236,7 @@ export function useDeleteCategory() {
       Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.categories }),
         qc.invalidateQueries({ queryKey: queryKeys.tasks }),
+        qc.invalidateQueries({ queryKey: ['goals'] }),
       ]),
   });
 }
@@ -251,10 +280,13 @@ function patchCachedTasks(qc: QueryClient, id: string, input: UpdateTaskInput) {
   if (input.memo !== undefined) patch.memo = input.memo;
   if (input.allDay !== undefined) patch.allDay = input.allDay;
   if (input.priority !== undefined) patch.priority = input.priority;
+  if (input.urgent !== undefined) patch.urgent = input.urgent;
   if (input.completed !== undefined) patch.completed = input.completed;
   if (input.categoryId !== undefined) patch.categoryId = input.categoryId;
   if (input.tagIds !== undefined) patch.tagIds = input.tagIds;
   if (input.reminders !== undefined) patch.reminders = input.reminders;
+  if (input.goalId !== undefined) patch.goalId = input.goalId;
+  if (input.milestoneId !== undefined) patch.milestoneId = input.milestoneId;
   for (const key of ['startAt', 'endAt', 'dueAt'] as const) {
     const value = iso(input[key]);
     if (value !== undefined) patch[key] = value;

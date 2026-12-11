@@ -11,9 +11,14 @@ describe('Tasks (e2e)', () => {
   let auth: string;
 
   const http = () => request(app.getHttpServer());
-  const createTask = async (body: Record<string, unknown>, token = auth) =>
-    (await http().post('/tasks').set('Authorization', token).send(body).expect(201))
-      .body as TaskDto;
+  const post = (body: Record<string, unknown>) =>
+    http().post('/tasks').set('Authorization', auth).send(body);
+  const patch = (id: string, body: Record<string, unknown>) =>
+    http().patch(`/tasks/${id}`).set('Authorization', auth).send(body);
+  const createEvent = async (body: Record<string, unknown>) =>
+    (await post({ kind: 'EVENT', ...body }).expect(201)).body as TaskDto;
+  const createTodo = async (body: Record<string, unknown>) =>
+    (await post({ kind: 'TODO', ...body }).expect(201)).body as TaskDto;
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
@@ -30,113 +35,138 @@ describe('Tasks (e2e)', () => {
     await http().get('/tasks').expect(401);
   });
 
-  it('creates, reads, updates and deletes a task', async () => {
-    const created = await createTask({
-      title: '  회의  ',
-      startAt: '2026-12-10T01:00:00.000Z',
-      endAt: '2026-12-10T02:00:00.000Z',
-      priority: 'HIGH',
+  describe('events', () => {
+    it('creates, reads, updates and soft-deletes an event', async () => {
+      const created = await createEvent({
+        title: '  회의  ',
+        startAt: '2026-12-10T01:00:00.000Z',
+        endAt: '2026-12-10T02:00:00.000Z',
+      });
+      expect(created).toMatchObject({
+        kind: 'EVENT',
+        title: '회의',
+        startAt: '2026-12-10T01:00:00.000Z',
+        endAt: '2026-12-10T02:00:00.000Z',
+        allDay: false,
+        dueAt: null,
+        completed: false,
+      });
+
+      await http()
+        .get(`/tasks/${created.id}`)
+        .set('Authorization', auth)
+        .expect(200)
+        .expect((res) => expect(res.body.id).toBe(created.id));
+
+      const updated = await patch(created.id, { title: '팀 회의' }).expect(200);
+      expect(updated.body.title).toBe('팀 회의');
+
+      await http().delete(`/tasks/${created.id}`).set('Authorization', auth).expect(204);
+      await http().get(`/tasks/${created.id}`).set('Authorization', auth).expect(404);
+      await http().delete(`/tasks/${created.id}`).set('Authorization', auth).expect(404);
+
+      // 소프트 삭제: 행은 남아 있고 deletedAt만 설정됨
+      const row = await prisma.task.findUnique({ where: { id: created.id } });
+      expect(row?.deletedAt).toBeInstanceOf(Date);
     });
-    expect(created).toMatchObject({
-      title: '회의',
-      startAt: '2026-12-10T01:00:00.000Z',
-      endAt: '2026-12-10T02:00:00.000Z',
-      priority: 'HIGH',
-      allDay: false,
-      completed: false,
-      completedAt: null,
+
+    it('requires a start time and validates time ranges (also after merging)', async () => {
+      await post({ kind: 'EVENT', title: 'x' }).expect(400);
+      await post({
+        kind: 'EVENT',
+        title: 'x',
+        startAt: '2026-12-10T02:00:00Z',
+        endAt: '2026-12-10T01:00:00Z',
+      }).expect(400);
+      await post({ kind: 'EVENT', title: '', startAt: '2026-12-10T02:00:00Z' }).expect(400);
+
+      const event = await createEvent({
+        title: 'x',
+        startAt: '2026-12-10T01:00:00Z',
+        endAt: '2026-12-10T02:00:00Z',
+      });
+      // startAt만 바꿔도 기존 endAt과 비교해 검증
+      await patch(event.id, { startAt: '2026-12-10T03:00:00Z' }).expect(400);
     });
-
-    await http()
-      .get(`/tasks/${created.id}`)
-      .set('Authorization', auth)
-      .expect(200)
-      .expect((res) => expect(res.body.id).toBe(created.id));
-
-    const updated = await http()
-      .patch(`/tasks/${created.id}`)
-      .set('Authorization', auth)
-      .send({ title: '팀 회의', completed: true })
-      .expect(200);
-    expect(updated.body).toMatchObject({ title: '팀 회의', completed: true });
-    expect(updated.body.completedAt).toEqual(expect.any(String));
-
-    await http().delete(`/tasks/${created.id}`).set('Authorization', auth).expect(204);
-    await http().get(`/tasks/${created.id}`).set('Authorization', auth).expect(404);
-    await http().delete(`/tasks/${created.id}`).set('Authorization', auth).expect(404);
-
-    // 소프트 삭제: 행은 남아 있고 deletedAt만 설정됨
-    const row = await prisma.task.findUnique({ where: { id: created.id } });
-    expect(row?.deletedAt).toBeInstanceOf(Date);
   });
 
-  it('keeps the original completedAt when completing twice, clears it on uncomplete', async () => {
-    const task = await createTask({ title: 'a', completed: true });
-    const again = await http()
-      .patch(`/tasks/${task.id}`)
-      .set('Authorization', auth)
-      .send({ completed: true })
-      .expect(200);
-    expect(again.body.completedAt).toBe(task.completedAt);
-
-    const undone = await http()
-      .patch(`/tasks/${task.id}`)
-      .set('Authorization', auth)
-      .send({ completed: false })
-      .expect(200);
-    expect(undone.body).toMatchObject({ completed: false, completedAt: null });
-  });
-
-  it('validates time ranges on create and on merged update', async () => {
-    await http()
-      .post('/tasks')
-      .set('Authorization', auth)
-      .send({ title: 'x', startAt: '2026-12-10T02:00:00Z', endAt: '2026-12-10T01:00:00Z' })
-      .expect(400);
-    await http()
-      .post('/tasks')
-      .set('Authorization', auth)
-      .send({ title: 'x', endAt: '2026-12-10T01:00:00Z' })
-      .expect(400);
-    await http().post('/tasks').set('Authorization', auth).send({ title: '' }).expect(400);
-
-    const task = await createTask({
-      title: 'x',
-      startAt: '2026-12-10T01:00:00Z',
-      endAt: '2026-12-10T02:00:00Z',
+  describe('todos', () => {
+    it('creates a todo with due date and priority', async () => {
+      const todo = await createTodo({
+        title: '보고서 제출',
+        dueAt: '2026-12-20T09:00:00.000Z',
+        priority: 'HIGH',
+      });
+      expect(todo).toMatchObject({
+        kind: 'TODO',
+        dueAt: '2026-12-20T09:00:00.000Z',
+        priority: 'HIGH',
+        startAt: null,
+        reminders: [],
+        completed: false,
+      });
     });
-    // startAt만 바꿔도 기존 endAt과 비교해 검증
-    await http()
-      .patch(`/tasks/${task.id}`)
-      .set('Authorization', auth)
-      .send({ startAt: '2026-12-10T03:00:00Z' })
-      .expect(400);
+
+    it('keeps the original completedAt when completing twice, clears it on uncomplete', async () => {
+      const todo = await createTodo({ title: 'a', completed: true });
+      const again = await patch(todo.id, { completed: true }).expect(200);
+      expect(again.body.completedAt).toBe(todo.completedAt);
+
+      const undone = await patch(todo.id, { completed: false }).expect(200);
+      expect(undone.body).toMatchObject({ completed: false, completedAt: null });
+    });
   });
 
-  it('lists tasks overlapping a calendar range', async () => {
-    const inside = await createTask({
+  describe('kind rules', () => {
+    it('requires a kind and rejects fields of the other kind on create', async () => {
+      await post({ title: 'no kind' }).expect(400);
+      await post({ kind: 'TODO', title: 'x', startAt: '2026-12-10T01:00:00Z' }).expect(400);
+      await post({ kind: 'EVENT', title: 'x', startAt: '2026-12-10T01:00:00Z', completed: true }).expect(400);
+      await post({ kind: 'EVENT', title: 'x', startAt: '2026-12-10T01:00:00Z', dueAt: null }).expect(400);
+    });
+
+    it('rejects fields of the other kind on update', async () => {
+      const event = await createEvent({ title: 'e', startAt: '2026-12-10T01:00:00Z' });
+      const todo = await createTodo({ title: 't' });
+
+      const res = await patch(event.id, { completed: true }).expect(400);
+      expect(res.body.message).toContain('completed');
+      await patch(event.id, { priority: 'HIGH' }).expect(400);
+      await patch(todo.id, { startAt: '2026-12-10T01:00:00Z' }).expect(400);
+      await patch(todo.id, { allDay: true }).expect(400);
+      await patch(todo.id, { kind: 'EVENT' }).expect(400); // 종류는 바꿀 수 없음
+    });
+  });
+
+  it('lists events overlapping a calendar range and todos due in it', async () => {
+    const inside = await createEvent({
       title: 'inside',
       startAt: '2026-12-10T01:00:00Z',
       endAt: '2026-12-10T02:00:00Z',
     });
-    const spanning = await createTask({
+    const spanning = await createEvent({
       title: 'spanning',
       startAt: '2026-11-25T00:00:00Z',
       endAt: '2026-12-05T00:00:00Z',
     });
-    const due = await createTask({ title: 'due', dueAt: '2026-12-20T00:00:00Z' });
-    const point = await createTask({ title: 'point', startAt: '2026-12-31T23:00:00Z' });
-    await createTask({ title: 'outside', startAt: '2027-01-05T00:00:00Z' });
-    await createTask({ title: 'no date' });
+    const due = await createTodo({ title: 'due', dueAt: '2026-12-20T00:00:00Z' });
+    const point = await createEvent({ title: 'point', startAt: '2026-12-31T23:00:00Z' });
+    await createEvent({ title: 'outside', startAt: '2027-01-05T00:00:00Z' });
+    await createTodo({ title: 'no date' });
 
-    const res = await http()
-      .get('/tasks')
-      .query({ from: '2026-12-01T00:00:00Z', to: '2026-12-31T23:59:59Z' })
-      .set('Authorization', auth)
-      .expect(200);
-
+    const range = { from: '2026-12-01T00:00:00Z', to: '2026-12-31T23:59:59Z' };
+    const res = await http().get('/tasks').query(range).set('Authorization', auth).expect(200);
     const ids = (res.body as TaskDto[]).map((t) => t.id).sort();
     expect(ids).toEqual([inside.id, spanning.id, due.id, point.id].sort());
+
+    const eventsOnly = await http()
+      .get('/tasks')
+      .query({ ...range, kind: 'EVENT' })
+      .set('Authorization', auth)
+      .expect(200);
+    expect((eventsOnly.body as TaskDto[]).map((t) => t.id).sort()).toEqual(
+      [inside.id, spanning.id, point.id].sort(),
+    );
 
     await http()
       .get('/tasks')
@@ -145,9 +175,9 @@ describe('Tasks (e2e)', () => {
       .expect(400);
   });
 
-  it('filters by completion state', async () => {
-    const done = await createTask({ title: 'done', completed: true });
-    const open = await createTask({ title: 'open' });
+  it('filters todos by completion state', async () => {
+    const done = await createTodo({ title: 'done', completed: true });
+    const open = await createTodo({ title: 'open' });
 
     const completed = await http()
       .get('/tasks?completed=true')
@@ -156,14 +186,14 @@ describe('Tasks (e2e)', () => {
     expect((completed.body as TaskDto[]).map((t) => t.id)).toEqual([done.id]);
 
     const pending = await http()
-      .get('/tasks?completed=false')
+      .get('/tasks?completed=false&kind=TODO')
       .set('Authorization', auth)
       .expect(200);
     expect((pending.body as TaskDto[]).map((t) => t.id)).toEqual([open.id]);
   });
 
   it("does not expose other users' tasks", async () => {
-    const mine = await createTask({ title: 'mine' });
+    const mine = await createTodo({ title: 'mine' });
     const other = `Bearer ${(await signup(app)).accessToken}`;
 
     await http().get(`/tasks/${mine.id}`).set('Authorization', other).expect(404);

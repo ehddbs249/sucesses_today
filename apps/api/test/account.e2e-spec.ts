@@ -99,7 +99,7 @@ describe('Account security (e2e)', () => {
     it('deletes the user and all their data after password confirmation', async () => {
       const { accessToken, refreshToken } = await signup(app, 'bye@example.com');
       const auth = `Bearer ${accessToken}`;
-      await http().post('/tasks').set('Authorization', auth).send({ title: 't' }).expect(201);
+      await http().post('/tasks').set('Authorization', auth).send({ kind: 'TODO', title: 't' }).expect(201);
       await http().post('/categories').set('Authorization', auth).send({ name: 'c' }).expect(201);
 
       await http()

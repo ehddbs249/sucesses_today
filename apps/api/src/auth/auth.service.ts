@@ -12,6 +12,7 @@ import { Prisma, type LoginThrottle, type User } from '@prisma/client';
 import {
   LOGIN_LOCK_MINUTES,
   LOGIN_MAX_FAILURES,
+  defaultCategories,
   type AuthTokensDto,
   type ChangePasswordInput,
   type LoginFailedBody,
@@ -59,7 +60,12 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(input.password, this.bcryptRounds);
     try {
       const user = await this.prisma.user.create({
-        data: { email: input.email, passwordHash, timezone: input.timezone },
+        data: {
+          email: input.email,
+          passwordHash,
+          timezone: input.timezone,
+          categories: { create: defaultCategories.map((c, sortOrder) => ({ ...c, sortOrder })) },
+        },
       });
       return this.issueTokens(user);
     } catch (e) {

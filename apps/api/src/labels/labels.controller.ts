@@ -9,14 +9,17 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import {
   createCategorySchema,
+  reorderCategoriesSchema,
   createTagSchema,
   updateCategorySchema,
   updateTagSchema,
   type CreateCategoryInput,
   type CreateTagInput,
+  type ReorderCategoriesInput,
   type UpdateCategoryInput,
   type UpdateTagInput,
 } from '@todo/shared';
@@ -40,6 +43,14 @@ export class CategoriesController {
     @Body(new ZodValidationPipe(createCategorySchema)) body: CreateCategoryInput,
   ) {
     return this.categories.create(user.id, body);
+  }
+
+  @Put('order')
+  reorder(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(reorderCategoriesSchema)) body: ReorderCategoriesInput,
+  ) {
+    return this.categories.reorder(user.id, body.ids);
   }
 
   @Patch(':id')

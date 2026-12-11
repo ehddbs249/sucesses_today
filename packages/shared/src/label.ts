@@ -26,10 +26,15 @@ export const categoryColors = [
   '#64748b',
 ] as const;
 
+/** 카테고리 순서 바꾸기: 원하는 순서대로 id 전체를 보낸다 */
+export const reorderCategoriesSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).strict();
+export type ReorderCategoriesInput = z.infer<typeof reorderCategoriesSchema>;
+
 export interface CategoryDto {
   id: string;
   name: string;
   color: string;
+  sortOrder: number;
   createdAt: string;
   updatedAt: string;
 }

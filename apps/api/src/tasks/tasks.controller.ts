@@ -13,8 +13,12 @@ import {
 } from '@nestjs/common';
 import {
   archiveQuerySchema,
+  bulkCreateTodosSchema,
+  dayTasksQuerySchema,
+  type DayTasksQuery,
   createTaskSchema,
   type ArchiveQuery,
+  type BulkCreateTodosInput,
   taskQuerySchema,
   updateTaskSchema,
   type CreateTaskInput,
@@ -46,6 +50,14 @@ export class TasksController {
     return this.tasks.archive(user.id, query);
   }
 
+  @Get('day')
+  day(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(dayTasksQuerySchema)) query: DayTasksQuery,
+  ) {
+    return this.tasks.day(user.id, query);
+  }
+
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.tasks.get(user.id, id);
@@ -57,6 +69,14 @@ export class TasksController {
     @Body(new ZodValidationPipe(createTaskSchema)) body: CreateTaskInput,
   ) {
     return this.tasks.create(user.id, body);
+  }
+
+  @Post('bulk')
+  bulkCreate(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(bulkCreateTodosSchema)) body: BulkCreateTodosInput,
+  ) {
+    return this.tasks.bulkCreateTodos(user.id, body.items);
   }
 
   @Patch(':id')

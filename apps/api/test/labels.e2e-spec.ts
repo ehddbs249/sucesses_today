@@ -21,6 +21,8 @@ describe('Categories & Tags (e2e)', () => {
   beforeEach(async () => {
     await resetDb(prisma);
     auth = `Bearer ${(await signup(app)).accessToken}`;
+    // 가입 시 생기는 기본 카테고리를 비우고 빈 상태에서 검증한다.
+    await prisma.category.deleteMany();
   });
 
   afterAll(() => app.close());
@@ -55,7 +57,7 @@ describe('Categories & Tags (e2e)', () => {
     const urgent = await post<TagDto>('/tags', { name: '급함' });
     const later = await post<TagDto>('/tags', { name: '나중에' });
 
-    const a = await post<TaskDto>('/tasks', {
+    const a = await post<TaskDto>('/tasks', { kind: 'TODO',
       title: 'a',
       categoryId: work.id,
       tagIds: [urgent.id, later.id, urgent.id],
@@ -63,7 +65,7 @@ describe('Categories & Tags (e2e)', () => {
     expect(a.categoryId).toBe(work.id);
     expect(a.tagIds).toEqual([urgent.id, later.id].sort());
 
-    const b = await post<TaskDto>('/tasks', { title: 'b', tagIds: [later.id] });
+    const b = await post<TaskDto>('/tasks', { kind: 'TODO', title: 'b', tagIds: [later.id] });
 
     const byCategory = await http()
       .get(`/tasks?categoryId=${work.id}`)
@@ -94,7 +96,7 @@ describe('Categories & Tags (e2e)', () => {
   it('deleting a category or tag detaches it from tasks', async () => {
     const work = await post<CategoryDto>('/categories', { name: '업무' });
     const urgent = await post<TagDto>('/tags', { name: '급함' });
-    const task = await post<TaskDto>('/tasks', {
+    const task = await post<TaskDto>('/tasks', { kind: 'TODO',
       title: 't',
       categoryId: work.id,
       tagIds: [urgent.id],
@@ -112,7 +114,7 @@ describe('Categories & Tags (e2e)', () => {
     await http()
       .post('/tasks')
       .set('Authorization', auth)
-      .send({ title: 'x', categoryId: work.id })
+      .send({ kind: 'TODO', title: 'x', categoryId: work.id })
       .expect(400);
   });
 
@@ -122,7 +124,7 @@ describe('Categories & Tags (e2e)', () => {
     const other = `Bearer ${(await signup(app)).accessToken}`;
 
     const list = await http().get('/categories').set('Authorization', other).expect(200);
-    expect(list.body).toEqual([]);
+    expect((list.body as CategoryDto[]).map((c) => c.id)).not.toContain(mine.id);
     await http()
       .patch(`/categories/${mine.id}`)
       .set('Authorization', other)
@@ -131,12 +133,12 @@ describe('Categories & Tags (e2e)', () => {
     await http()
       .post('/tasks')
       .set('Authorization', other)
-      .send({ title: 'x', categoryId: mine.id })
+      .send({ kind: 'TODO', title: 'x', categoryId: mine.id })
       .expect(400);
     await http()
       .post('/tasks')
       .set('Authorization', other)
-      .send({ title: 'x', tagIds: [myTag.id] })
+      .send({ kind: 'TODO', title: 'x', tagIds: [myTag.id] })
       .expect(400);
   });
 });

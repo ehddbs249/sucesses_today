@@ -56,7 +56,7 @@ describe('Realtime sync (e2e)', () => {
     await request(app.getHttpServer())
       .post('/tasks')
       .set('Authorization', `Bearer ${me.accessToken}`)
-      .send({ title: 'sync me' })
+      .send({ kind: 'TODO', title: 'sync me' })
       .expect(201);
 
     expect(await gotA).toBe(true);
@@ -71,7 +71,7 @@ describe('Realtime sync (e2e)', () => {
     await request(app.getHttpServer())
       .post('/categories')
       .set('Authorization', `Bearer ${me.accessToken}`)
-      .send({ name: '업무' })
+      .send({ name: '새 카테고리' })
       .expect(201);
     expect(await got).toBe(true);
   });
