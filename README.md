@@ -7,7 +7,7 @@ Windows · macOS · iPhone에서 같은 일정을 동기화하는 일정관리 �
 | `apps/api` | NestJS + Prisma + PostgreSQL API, socket.io 실시간 이벤트 | 완료 |
 | `packages/shared` | FE/BE 공용 zod 스키마·타입 | 사용 중 |
 | `packages/api-client` | API 클라이언트(토큰 자동 갱신), TanStack Query 훅, 실시간 동기화 | 사용 중 |
-| `apps/desktop` | React + Vite 화면 (Tauri로 Windows/macOS 앱화 예정) | 브라우저에서 동작 |
+| `apps/desktop` | React + Vite 화면, Tauri 2로 Windows/macOS 앱 | macOS 앱 빌드 확인 |
 | `apps/mobile` | Expo (iPhone) | 예정 |
 
 ## 기능
@@ -39,7 +39,17 @@ pnpm --filter @todo/api migrate   # DB 마이그레이션
 pnpm dev                          # API: http://localhost:3000, 앱: http://localhost:1420
 ```
 
-> 데스크톱 앱은 현재 브라우저에서 실행됩니다. Rust 설치 후 `src-tauri`를 추가하면 같은 화면이 설치형 앱이 됩니다.
+### 데스크톱 앱 (Tauri)
+
+필요: Rust (`curl https://sh.rustup.rs -sSf | sh`), macOS는 Xcode Command Line Tools
+
+```bash
+cd apps/desktop
+pnpm app          # 개발 모드 창 (vite dev 서버를 함께 띄움. 이미 1420 포트가 사용 중이면 먼저 끌 것)
+pnpm app:build    # 설치 파일: src-tauri/target/release/bundle/ (macOS: .app, .dmg)
+```
+
+API 주소는 빌드 시 `VITE_API_URL`로 정합니다 (기본값 `http://localhost:3000`). 시스템 알림은 Tauri 앱에서는 OS 알림 플러그인, 브라우저에서는 Web Notification을 씁니다.
 
 ## 테스트
 

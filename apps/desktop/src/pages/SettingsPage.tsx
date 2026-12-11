@@ -37,8 +37,9 @@ function CategorySection() {
 }
 
 const permissionText: Record<NotifyPermission, string> = {
-  granted: '허용됨: 알림 시각에 Windows 알림이 뜹니다.',
-  denied: '차단됨: 브라우저 사이트 설정에서 알림을 허용해주세요. 앱 안 알림은 계속 표시됩니다.',
+  granted: '허용됨: 알림 시각에 시스템 알림이 뜹니다.',
+  denied:
+    '차단됨: 시스템 설정(앱) 또는 브라우저 사이트 설정에서 알림을 허용해주세요. 앱 안 알림은 계속 표시됩니다.',
   default: '아직 허용하지 않았습니다. 앱 안 알림만 표시됩니다.',
   unsupported: '이 환경은 시스템 알림을 지원하지 않습니다. 앱 안 알림만 표시됩니다.',
 };
@@ -154,9 +155,7 @@ function DeleteAccountSection() {
   return (
     <form className="card settings-card danger-zone" onSubmit={submit}>
       <h3>회원 탈퇴</h3>
-      <p className="muted small">
-        모든 할일, 카테고리, 태그가 즉시 삭제되며 되돌릴 수 없습니다.
-      </p>
+      <p className="muted small">모든 할일, 카테고리, 태그가 즉시 삭제되며 되돌릴 수 없습니다.</p>
       <label className="field">
         <span>비밀번호 확인</span>
         <input

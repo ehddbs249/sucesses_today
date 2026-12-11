@@ -10,8 +10,8 @@ export default defineConfig({
       '@todo/shared': fileURLToPath(new URL('../../packages/shared/src/index.ts', import.meta.url)),
     },
   },
-  // Tauri 기본 설정과 맞춘 포트. 나중에 src-tauri가 이 dev 서버를 띄운다.
-  server: { port: 1420, strictPort: true },
+  // Tauri(src-tauri/tauri.conf.json의 devUrl)와 맞춘 포트. Rust 빌드 결과물은 감시하지 않는다.
+  server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },
   clearScreen: false,
   envPrefix: ['VITE_', 'TAURI_'],
 });
